@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Robot de Trading Pédagogique</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <!-- TradingView Lightweight Charts (gratuit, open-source) -->
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+
+<div class="app-container">
+
+  <!-- ═══ SIDEBAR ═══════════════════════════════════════════════════════ -->
+  <aside class="sidebar">
+    <div class="logo">
+      <h1>📊 TradBot</h1>
+      <small>Mode <span class="mode-badge">PAPER</span></small>
+    </div>
+
+    <nav>
+      <div class="nav-item active" data-page="watchlist">
+        <span class="icon">🏠</span>
+        <span class="label">Watchlist</span>
+      </div>
+      <div class="nav-item" data-page="paper">
+        <span class="icon">📋</span>
+        <span class="label">Paper Trading</span>
+      </div>
+      <div class="nav-item" id="nav-avance" onclick="toggleAvance(event)">
+        <span class="icon">⚙️</span>
+        <span class="label">Avancé <span class="nav-arrow">▶</span></span>
+      </div>
+      <div id="nav-avance-submenu">
+        <div class="nav-subitem" data-page="guide">🚀 Guide Rapide</div>
+        <div class="nav-subitem" data-page="lab">🔬 Strategy Lab</div>
+        <div class="nav-subitem" data-page="backtest">⏪ Backtester</div>
+        <div class="nav-subitem" data-page="risk">🛡️ Risque</div>
+      </div>
+    </nav>
+
+    <!-- Statut connexion -->
+    <div style="padding: 16px 20px; margin-top: auto; border-top: 1px solid var(--border); display:flex; flex-direction:column; gap:8px;">
+      <div style="font-size: 12px; color: var(--text-secondary); display:flex; align-items:center; gap:6px;">
+        <span id="server-status-dot" class="status-dot offline"></span>
+        <span id="server-status-label">Serveur…</span>
+      </div>
+      <div style="font-size: 12px; color: var(--text-secondary); display:flex; align-items:center; gap:6px;">
+        <span class="status-dot paper"></span>
+        Binance Testnet
+      </div>
+    </div>
+  </aside>
+
+  <!-- ═══ CONTENU PRINCIPAL ═══════════════════════════════════════════ -->
+  <main class="main-content">
+
+    <!-- ─── PAGE : DASHBOARD ─────────────────────────────────────────── -->
+    <section class="page active" id="page-watchlist">
+      <!-- Rempli par watchlist.js -->
+    </section>
+
+    <section class="page" id="page-dashboard">
+      <div class="page-title">📊 Dashboard</div>
+      <div class="page-subtitle">Prix en temps réel et signal de la stratégie active</div>
+
+      <!-- Barre de contrôle -->
+      <div style="display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap; align-items:center;">
+        <div style="display:flex; align-items:center; gap:4px;">
+          <span class="tooltip" data-tip="La paire de trading : l'actif acheté/vendu (BTC) et la devise de cotation (USDT = dollar synthétique). BTC/USDT = acheter du Bitcoin en payant des USDT.">?</span>
+          <select style="width:auto;" onchange="onSymbolChange(this.value)">
+            <option value="BTC/USDT">BTC/USDT</option>
+            <option value="ETH/USDT">ETH/USDT</option>
+            <option value="BNB/USDT">BNB/USDT</option>
+            <option value="SOL/USDT">SOL/USDT</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <span class="tooltip" data-tip="Unité de temps de chaque bougie. 1h = chaque bougie représente 1 heure d'activité (ouverture, plus haut, plus bas, clôture). Plus la période est courte, plus il y a de bruit (faux signaux).">?</span>
+          <select style="width:auto;" onchange="onTimeframeChange(this.value)">
+            <option value="15m">15 minutes</option>
+            <option value="1h" selected>1 heure</option>
+            <option value="4h">4 heures</option>
+            <option value="1d">1 jour</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <span class="tooltip" data-tip="La stratégie détermine quand acheter et quand vendre. Chaque stratégie a sa propre logique et ses propres paramètres. Va dans Strategy Lab pour les explorer en détail.">?</span>
+          <select style="width:auto;" id="dashboard-strategy" onchange="State.strategy=this.value; refreshDashboard()">
+            <option value="rsi">RSI (Mean Reversion)</option>
+            <option value="ma_crossover">MA Crossover</option>
+            <option value="macd">MACD (Momentum)</option>
+            <option value="bollinger">Bollinger Bands</option>
+            <option value="stoch_rsi">Stochastic RSI</option>
+            <option value="supertrend">Supertrend</option>
+            <option value="adx">ADX + DI</option>
+          </select>
+        </div>
+        <button class="btn btn-secondary" onclick="refreshDashboard()">🔄 Actualiser</button>
+      </div>
+
+      <!-- Ticker bar -->
+      <div class="ticker-bar">
+        <div>
+          <div style="font-size:12px; color:var(--text-secondary);">Prix actuel</div>
+          <div class="ticker-price" id="ticker-price">—</div>
+        </div>
+        <div id="ticker-change" class="ticker-change neutral">—%</div>
+        <div class="ticker-stat">
+          <div class="ticker-stat-label">Haut 24h</div>
+          <div class="ticker-stat-value" id="ticker-high">—</div>
+        </div>
+        <div class="ticker-stat">
+          <div class="ticker-stat-label">Bas 24h</div>
+          <div class="ticker-stat-value" id="ticker-low">—</div>
+        </div>
+        <div class="ticker-stat">
+          <div class="ticker-stat-label">Volume 24h</div>
+          <div class="ticker-stat-value" id="ticker-volume">—</div>
+        </div>
+      </div>
+
+      <!-- Signal actuel -->
+      <div id="dashboard-signal">
+        <div class="loading"><div class="spinner"></div>Chargement du signal…</div>
+      </div>
+
+      <!-- Graphique principal -->
+      <div class="card" style="padding:12px;">
+        <div class="card-title">Graphique des prix (bougies japonaises)</div>
+        <div id="chart-container" style="height:400px;"></div>
+        <div style="margin-top:8px; font-size:11px; color:var(--text-secondary);">
+          RSI (Relative Strength Index)
+        </div>
+        <div id="rsi-chart-container" style="height:120px;"></div>
+      </div>
+
+      <!-- Widget Contexte Macro -->
+      <div class="card" id="macro-widget">
+        <div class="card-title">
+          🌍 Contexte Macro &amp; Sentiment
+          <span class="tooltip" data-tip="Ces indicateurs ne viennent pas du prix de la crypto, mais du contexte global : sentiment de marché, peur des investisseurs, force du dollar, volatilité des marchés US. Ils aident à répondre : l'environnement est-il favorable au trading ?">?</span>
+          <button class="btn btn-secondary" style="margin-left:auto; padding:4px 10px; font-size:11px;" onclick="loadMacroContext()">🔄 Actualiser</button>
+        </div>
+        <div id="macro-content">
+          <div class="loading"><div class="spinner"></div>Chargement des données macro…</div>
+        </div>
+      </div>
+
+      <!-- Légende -->
+      <div class="card">
+        <div class="card-title">📖 Lire ce graphique</div>
+        <div style="display:flex; gap:24px; flex-wrap:wrap; font-size:13px;">
+          <div><span style="color:var(--green);">■</span> Bougie verte = prix a monté sur la période</div>
+          <div><span style="color:var(--red);">■</span> Bougie rouge = prix a baissé sur la période</div>
+          <div><span style="color:var(--accent);">—</span> MA Rapide (court terme)</div>
+          <div><span style="color:var(--orange);">—</span> MA Lente (long terme)</div>
+          <div><span style="color:var(--purple);">—</span> RSI (force relative)</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── PAGE : STRATEGY LAB ──────────────────────────────────────── -->
+    <section class="page" id="page-lab">
+      <div class="page-title">🔬 Strategy Lab</div>
+      <div class="page-subtitle">
+        Explore et ajuste les stratégies en temps réel. Bouge les sliders pour voir l'effet sur les indicateurs.
+      </div>
+
+      <!-- Onglets : individuelle / combo -->
+      <div style="display:flex; gap:4px; margin-bottom:16px;">
+        <button class="btn btn-primary" id="tab-single" onclick="setLabTab('single')">📈 Stratégie individuelle</button>
+        <button class="btn btn-secondary" id="tab-combo" onclick="setLabTab('combo')">🔀 Combinaison de stratégies</button>
+      </div>
+
+      <!-- Onglet : Stratégie individuelle -->
+      <div id="lab-single">
+        <div class="grid-2">
+          <!-- Colonne gauche : sélecteur + paramètres -->
+          <div>
+            <!-- Sélecteur de stratégie -->
+            <div class="card">
+              <div class="card-title">Choisir une stratégie</div>
+              <div id="strategy-selector" class="strategy-cards">
+                <div class="loading"><div class="spinner"></div></div>
+              </div>
+            </div>
+
+            <!-- Explication longue -->
+            <div class="card">
+              <div class="card-title">
+                📚 Comment fonctionne cette stratégie ?
+                <button class="btn btn-secondary" style="margin-left:auto; padding:4px 10px; font-size:11px;"
+                        onclick="toggleLongDesc()">Afficher / Masquer</button>
+              </div>
+              <div id="strategy-long-desc" class="strategy-long-desc"></div>
+            </div>
+
+            <!-- Paramètres / Sliders -->
+            <div class="card">
+              <div class="card-title">⚙️ Ajuster les paramètres</div>
+              <div id="params-container">
+                <div class="loading"><div class="spinner"></div></div>
+              </div>
+            </div>
+
+            <!-- Signal actuel -->
+            <div id="lab-signal">
+              <div class="loading"><div class="spinner"></div>Chargement…</div>
+            </div>
+          </div>
+
+          <!-- Colonne droite : graphique -->
+          <div>
+            <div class="card" style="padding:12px;">
+              <div class="card-title">
+                Graphique
+                <div style="display:flex; align-items:center; gap:4px; margin-left:auto;">
+                  <span class="tooltip" data-tip="Unité de temps de chaque bougie. Plus la période est courte (15m), plus les signaux sont fréquents mais bruités. Plus elle est longue (1j), moins de signaux mais plus fiables. Conseil : MACD et ADX fonctionnent mieux en 4h+.">?</span>
+                  <select style="width:auto;" onchange="State.timeframe=this.value; loadLabData()">
+                    <option value="15m">15 min</option>
+                    <option value="1h" selected>1 heure</option>
+                    <option value="4h">4 heures</option>
+                    <option value="1d">1 jour</option>
+                  </select>
+                </div>
+              </div>
+              <div id="lab-chart-container" style="height:380px;"></div>
+              <div style="margin-top:6px; font-size:11px; color:var(--text-secondary);">RSI</div>
+              <div id="lab-rsi-container" style="height:120px;"></div>
+            </div>
+
+            <!-- Astuce pédagogique -->
+            <div class="card" style="background: rgba(88,166,255,0.05); border-color: rgba(88,166,255,0.3);">
+              <div class="card-title">💡 Conseil</div>
+              <p style="font-size:13px; color:var(--text-secondary); line-height:1.6;">
+                Essaie de bouger le slider <strong>Période RSI</strong> entre 5 et 50.
+                Observe comment un RSI court (5) génère beaucoup de signaux
+                (parfois trop !), tandis qu'un RSI long (30+) est plus sélectif.
+                <br><br>
+                Ensuite, va dans l'onglet <strong>Backtester</strong> pour voir
+                lequel aurait été le plus rentable sur les données passées.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Onglet : Combo -->
+      <div id="lab-combo" style="display:none;">
+        <div class="grid-2">
+          <div>
+            <div class="card">
+              <div class="card-title">
+                🔀 Système de vote combiné
+                <span class="tooltip" data-tip="Chaque stratégie sélectionnée vote indépendamment : +1 pour acheter, -1 pour vendre, 0 pour attendre. Le score final est la moyenne pondérée des votes. Si le score dépasse le seuil de consensus, le signal est déclenché.">?</span>
+              </div>
+              <p style="font-size:12px; color:var(--text-secondary); margin-bottom:16px; line-height:1.6;">
+                Sélectionne plusieurs stratégies. Elles voteront ensemble sur chaque bougie.
+                Un consensus élevé = signal plus fiable mais moins fréquent.
+              </p>
+
+              <div class="form-group">
+                <label class="form-label">Stratégies actives (coche celles à utiliser)</label>
+                <div id="combo-strategy-checkboxes" style="display:flex; flex-direction:column; gap:8px; margin-top:8px;"></div>
+              </div>
+
+              <div class="form-group" style="margin-top:16px;">
+                <label class="form-label">
+                  Consensus requis :
+                  <span id="combo-consensus-val" style="color:var(--accent); font-weight:700;">50%</span>
+                  <span class="tooltip" data-tip="Pourcentage minimum du score de vote pour déclencher un signal. 50% = une majorité simple. 80% = quasi-unanimité (très peu de signaux, mais plus fiables). Commence à 50%, puis augmente si tu as trop de faux signaux.">?</span>
+                </label>
+                <input type="range" min="30" max="100" step="5" value="50" id="combo-consensus"
+                       oninput="document.getElementById('combo-consensus-val').textContent=this.value+'%'"
+                       style="margin-bottom:4px;">
+                <div style="display:flex; justify-content:space-between; font-size:10px; color:var(--text-muted);">
+                  <span>30% (permissif)</span>
+                  <span>100% (unanimité)</span>
+                </div>
+              </div>
+
+              <button class="btn btn-primary" onclick="runComboBacktest()" style="margin-top:8px;">
+                🚀 Backtester ce combo
+              </button>
+            </div>
+
+            <div id="combo-signal" style="margin-top:12px;"></div>
+          </div>
+
+          <div>
+            <div id="combo-backtest-results">
+              <div class="card" style="text-align:center; color:var(--text-secondary); padding:40px;">
+                Configure le combo et clique sur "Backtester" pour voir les résultats.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── PAGE : BACKTESTER ────────────────────────────────────────── -->
+    <section class="page" id="page-backtest">
+      <div class="page-title">⏪ Backtester</div>
+      <div class="page-subtitle">
+        Teste une stratégie sur des données historiques pour voir comment elle aurait performé.
+        <strong>Rappel :</strong> les performances passées ne garantissent pas les performances futures !
+      </div>
+
+      <!-- Configuration -->
+      <div class="card">
+        <div class="card-title">⚙️ Configuration du backtest</div>
+        <!-- Sélecteur de période rapide -->
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:16px; flex-wrap:wrap;">
+          <span style="font-size:12px; color:var(--text-secondary); white-space:nowrap;">Période rapide :</span>
+          <button class="btn btn-secondary" style="font-size:11px; padding:4px 10px;"
+                  onclick="applyPeriodPreset('1m')">1 mois</button>
+          <button class="btn btn-secondary" style="font-size:11px; padding:4px 10px;"
+                  onclick="applyPeriodPreset('3m')">3 mois</button>
+          <button class="btn btn-secondary" style="font-size:11px; padding:4px 10px;"
+                  onclick="applyPeriodPreset('6m')">6 mois</button>
+          <button class="btn btn-secondary" style="font-size:11px; padding:4px 10px;"
+                  onclick="applyPeriodPreset('1y')">1 an</button>
+          <button class="btn btn-secondary" style="font-size:11px; padding:4px 10px;"
+                  onclick="applyPeriodPreset('2y')">2 ans</button>
+          <button class="btn btn-secondary" style="font-size:11px; padding:4px 10px;"
+                  onclick="applyPeriodPreset('3y')">3 ans</button>
+          <span class="tooltip" data-tip="Raccourcis pour configurer rapidement la période d'analyse. '3 ans' utilise des bougies journalières (1d × 1000 = ~2.7 ans). Utile pour backtester sur des données robustes.">?</span>
+        </div>
+        <div class="grid-3">
+          <div class="form-group">
+            <label class="form-label">
+              Paire
+              <span class="tooltip" data-tip="La paire de trading à tester. BTC/USDT = Bitcoin contre dollar synthétique. Chaque paire a un comportement différent : BTC est plus stable, SOL plus volatile.">?</span>
+            </label>
+            <select id="bt-symbol">
+              <option value="BTC/USDT">BTC/USDT</option>
+              <option value="ETH/USDT">ETH/USDT</option>
+              <option value="BNB/USDT">BNB/USDT</option>
+              <option value="SOL/USDT">SOL/USDT</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">
+              Timeframe
+              <span class="tooltip" data-tip="Durée de chaque bougie. 1h = données horaires. Plus le timeframe est court, plus il y a de données mais aussi plus de bruit. Conseil : 1h ou 4h pour commencer.">?</span>
+            </label>
+            <select id="bt-timeframe">
+              <option value="15m">15 minutes</option>
+              <option value="1h" selected>1 heure</option>
+              <option value="4h">4 heures</option>
+              <option value="1d">1 jour</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">
+              Nombre de bougies
+              <span class="tooltip" data-tip="Combien de périodes historiques tester. Plus c'est élevé, plus le backtest couvre une longue durée et est statistiquement fiable. Attention : un backtest sur 200 bougies peut être un coup de chance !">?</span>
+            </label>
+            <select id="bt-limit">
+              <option value="200">~8 jours (200 × 1h)</option>
+              <option value="500" selected>~21 jours (500 × 1h)</option>
+              <option value="1000">~42 jours (1000 × 1h)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">
+              Stratégie
+              <span class="tooltip" data-tip="La stratégie à tester. Les paramètres actuels du Strategy Lab sont utilisés. Tu peux en tester plusieurs et comparer leurs métriques pour trouver la meilleure pour cette paire.">?</span>
+            </label>
+            <select id="bt-strategy">
+              <option value="rsi">RSI (Mean Reversion)</option>
+              <option value="ma_crossover">MA Crossover (Trend)</option>
+              <option value="macd">MACD (Momentum)</option>
+              <option value="bollinger">Bollinger Bands (Mean Rev.)</option>
+              <option value="stoch_rsi">Stochastic RSI</option>
+              <option value="supertrend">Supertrend (ATR)</option>
+              <option value="adx">ADX + Directional Index</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">
+              Capital initial (€)
+              <span class="tooltip" data-tip="Montant de départ simulé pour le backtest. Le robot calculera comment ce capital aurait évolué avec la stratégie. Utilise 1000€ pour que les % soient faciles à comparer.">?</span>
+            </label>
+            <input type="number" id="bt-capital" value="1000" min="100" max="100000" step="100">
+          </div>
+          <div class="form-group">
+            <label class="form-label">
+              Risque par trade (%)
+              <span class="tooltip" data-tip="% du capital risqué par trade. 2% = si tu perds, tu perds 2% du capital. Avec 1000€ : 20€ de risque maximum par trade. Règle d'or : ne jamais dépasser 2%.">?</span>
+            </label>
+            <input type="number" id="bt-risk" value="2" min="0.5" max="10" step="0.5">
+          </div>
+          <div class="form-group">
+            <label class="form-label">
+              Stop-Loss (%)
+              <span class="tooltip" data-tip="La position est coupée automatiquement si le prix baisse de ce % depuis l'entrée. Exemple : stop à 3% sur un achat à 50 000€ = vente forcée à 48 500€. Le stop-loss est la protection contre les grosses pertes.">?</span>
+            </label>
+            <input type="number" id="bt-sl" value="3" min="1" max="20" step="0.5">
+          </div>
+          <div class="form-group">
+            <label class="form-label">
+              Take-Profit (%)
+              <span class="tooltip" data-tip="Le gain est encaissé automatiquement si le prix monte de ce %. Conseil : vise toujours au moins 2× le stop-loss (ratio 1:2). Avec SL à 3%, mets TP à 6% minimum.">?</span>
+            </label>
+            <input type="number" id="bt-tp" value="6" min="1" max="50" step="0.5">
+          </div>
+        </div>
+
+        <div style="margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <button class="btn btn-primary" id="btn-backtest" onclick="runBacktest()">
+            🚀 Lancer le Backtest
+          </button>
+          <button class="btn btn-secondary" id="btn-optimize" onclick="runOptimizer()">
+            🔍 Optimiser les paramètres
+          </button>
+          <span style="color:var(--text-secondary); font-size:12px;">
+            Les paramètres du Strategy Lab sont utilisés automatiquement.
+          </span>
+        </div>
+      </div>
+
+      <!-- Résultats optimiseur -->
+      <div id="optimizer-results" style="display:none;"></div>
+
+      <!-- Résultats -->
+      <div id="backtest-results">
+        <div class="card" style="text-align:center; color:var(--text-secondary); padding:40px;">
+          Configure et lance un backtest pour voir les résultats ici.
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── PAGE : RISK MANAGER ──────────────────────────────────────── -->
+    <section class="page" id="page-risk">
+      <div class="page-title">🛡️ Gestionnaire de Risque</div>
+      <div class="page-subtitle">
+        La gestion du risque est la compétence N°1 en trading. Un bon système de trading perd de l'argent
+        sur 40 à 60% des trades — ce qui compte, c'est <strong>combien</strong> tu gagnes vs combien tu perds.
+      </div>
+
+      <div class="grid-2">
+        <!-- Calculateur de taille de position -->
+        <div class="card">
+          <div class="card-title">📐 Calculateur de position</div>
+          <p style="font-size:12px; color:var(--text-secondary); margin-bottom:16px;">
+            Détermine exactement combien acheter pour ne jamais risquer plus que tu ne le souhaites.
+          </p>
+
+          <div class="form-group">
+            <label class="form-label">
+              Capital total (€)
+              <span class="tooltip" data-tip="Ton capital total disponible pour le trading. C'est la base de calcul : toutes les tailles de position sont un % de ce capital. Ne mets pas plus que ce que tu peux te permettre de perdre.">?</span>
+            </label>
+            <input type="number" id="risk-capital" value="1000" min="100" step="100">
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">
+              Risque par trade :
+              <span id="risk-pct-value" style="color:var(--accent); font-weight:700;">2%</span>
+              <span class="tooltip" data-tip="% du capital que tu acceptes de perdre sur ce trade. 2% avec 1000€ = 20€ de perte maximum. C'est la règle des 2% : même 10 pertes consécutives ne ruinent pas (tu conserves 80% du capital).">?</span>
+            </label>
+            <input type="range" min="0.5" max="5" step="0.5" value="2" id="risk-pct"
+                   oninput="onRiskPctChange(this.value)"
+                   style="margin-bottom:4px;">
+            <div style="display:flex; justify-content:space-between; font-size:10px; color:var(--text-muted);">
+              <span>0.5% (très prudent)</span>
+              <span>5% (agressif)</span>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">
+              Prix d'entrée
+              <span class="tooltip" data-tip="Le prix auquel tu achètes l'actif. Utilisé pour calculer la distance jusqu'au stop-loss et donc le nombre d'unités que tu peux acheter.">?</span>
+            </label>
+            <input type="number" id="risk-entry" value="50000" step="any">
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">
+              Stop-Loss :
+              <span id="sl-pct-value" style="color:var(--red); font-weight:700;">3%</span>
+              sous le prix d'entrée
+              <span class="tooltip" data-tip="Distance entre ton prix d'entrée et ton stop-loss en %. Plus le stop est serré (1-2%), plus la taille de position peut être grande pour le même risque. Mais un stop trop serré sera déclenché par le bruit normal du marché.">?</span>
+            </label>
+            <input type="range" min="0.5" max="10" step="0.5" value="3" id="risk-sl-pct"
+                   oninput="onSlPctChange(this.value)"
+                   style="margin-bottom:4px;">
+            <div style="display:flex; justify-content:space-between; font-size:10px; color:var(--text-muted);">
+              <span>0.5% (serré)</span>
+              <span>10% (large)</span>
+            </div>
+          </div>
+
+          <button class="btn btn-primary" onclick="calculatePositionSize()">
+            📐 Calculer
+          </button>
+
+          <div id="position-size-result" style="margin-top:16px;"></div>
+        </div>
+
+        <!-- Simulateur de scénarios -->
+        <div class="card">
+          <div class="card-title">🎲 Simulateur de scénarios</div>
+          <p style="font-size:12px; color:var(--text-secondary); margin-bottom:16px;">
+            Même avec un win rate de 40%, tu peux être rentable avec un bon ratio risque/récompense !
+            Cette simulation montre ce qui se passe après N trades selon ton taux de réussite.
+          </p>
+
+          <div class="grid-3" style="margin-bottom:16px;">
+            <div class="form-group">
+              <label class="form-label">
+                Capital (€)
+                <span class="tooltip" data-tip="Capital de départ de la simulation. La simulation applique le risque en % sur ce capital et simule N trades avec différents taux de réussite.">?</span>
+              </label>
+              <input type="number" id="scenario-capital" value="1000" step="100">
+            </div>
+            <div class="form-group">
+              <label class="form-label">
+                Risque/trade (%)
+                <span class="tooltip" data-tip="% risqué par trade dans la simulation. Supposons un ratio gain/perte de 1:2 : si tu perds 2%, tu gagnes 4% sur les trades gagnants. La simulation calcule les résultats à différents win rates.">?</span>
+              </label>
+              <input type="number" id="scenario-risk" value="2" step="0.5" min="0.5" max="10">
+            </div>
+            <div class="form-group">
+              <label class="form-label">
+                Nb. de trades
+                <span class="tooltip" data-tip="Nombre de trades simulés. Plus c'est élevé, plus la loi des grands nombres s'applique et plus les résultats se rapprochent de la théorie. 20 trades = une session typique.">?</span>
+              </label>
+              <input type="number" id="scenario-trades" value="20" step="5" min="5" max="100">
+            </div>
+          </div>
+
+          <button class="btn btn-secondary" onclick="calculateScenarios()">🔄 Simuler</button>
+
+          <div id="scenarios-result" style="margin-top:16px;"></div>
+
+          <div style="margin-top:16px; padding:12px; background:rgba(88,166,255,.05); border-radius:6px; font-size:12px; color:var(--text-secondary);">
+            <strong style="color:var(--text-primary);">La règle des 2% :</strong><br>
+            Ne jamais risquer plus de 2% de ton capital par trade.
+            Avec 1000€ : max 20€ de risque par trade.
+            Même 10 pertes d'affilée ne te ruinent pas (80% du capital restant).
+          </div>
+        </div>
+      </div>
+
+      <!-- Leçon sur la gestion du risque -->
+      <div class="card" style="background: rgba(63,185,80,.05); border-color: rgba(63,185,80,.3);">
+        <div class="card-title">📚 Les règles d'or de la gestion du risque</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; font-size:13px; color:var(--text-secondary);">
+          <div>
+            <strong style="color:var(--green);">✅ Toujours</strong>
+            <ul style="margin-top:8px; padding-left:16px; line-height:2;">
+              <li>Définir ton stop-loss AVANT d'entrer dans un trade</li>
+              <li>Viser un ratio récompense/risque d'au moins 1:2</li>
+              <li>Limiter le risque à 1-2% du capital par trade</li>
+              <li>Diversifier sur plusieurs trades / actifs</li>
+              <li>Tenir un journal de trading</li>
+            </ul>
+          </div>
+          <div>
+            <strong style="color:var(--red);">❌ Jamais</strong>
+            <ul style="margin-top:8px; padding-left:16px; line-height:2;">
+              <li>Trader sans stop-loss</li>
+              <li>Moyenne à la baisse (racheter pour réduire le prix moyen)</li>
+              <li>Risquer plus de 5% sur un seul trade</li>
+              <li>Trader sous le coup des émotions</li>
+              <li>Essayer de "rattraper" une perte</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── PAGE : GUIDE RAPIDE ──────────────────────────────────────── -->
+    <section class="page" id="page-guide">
+      <div class="page-title">🚀 Guide Rapide</div>
+      <div class="page-subtitle">5 étapes pour analyser une crypto et trouver la meilleure stratégie</div>
+      <!-- Barre de progression -->
+      <div class="wizard-steps" id="wizard-progress"></div>
+      <!-- Contenu de l'étape courante -->
+      <div id="wizard-content"></div>
+    </section>
+
+    <section class="page" id="page-paper">
+      <!-- Rempli par paper.js -->
+    </section>
+
+  </main>
+</div>
+
+<!-- Scripts JS -->
+<script src="/static/js/app.js"></script>
+<script src="/static/js/chart.js"></script>
+<script src="/static/js/dashboard.js"></script>
+<script src="/static/js/strategy.js"></script>
+<script src="/static/js/backtest.js"></script>
+<script src="/static/js/risk.js"></script>
+<script src="/static/js/macro.js"></script>
+<script src="/static/js/combo.js"></script>
+<script src="/static/js/guide.js"></script>
+<script src="/static/js/paper.js"></script>
+<script src="/static/js/watchlist.js"></script>
+
+<script>
+function toggleLongDesc() {
+  const el = document.getElementById("strategy-long-desc");
+  if (el) el.classList.toggle("expanded");
+}
+
+function setLabTab(tab) {
+  document.getElementById("lab-single").style.display = tab === "single" ? "" : "none";
+  document.getElementById("lab-combo").style.display  = tab === "combo"  ? "" : "none";
+  document.getElementById("tab-single").className = tab === "single" ? "btn btn-primary" : "btn btn-secondary";
+  document.getElementById("tab-combo").className  = tab === "combo"  ? "btn btn-primary" : "btn btn-secondary";
+  if (tab === "combo") initComboTab();
+}
+</script>
+
+</body>
+</html>

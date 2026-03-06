@@ -1,0 +1,25 @@
+# Données locales — ne jamais écraser lors des mises à jour
+.env
+trading.db
+launcher_errors.log
+
+# Python embarqué (trop lourd pour GitHub, ~300 Mo)
+python/
+
+# Fichiers temporaires de mise à jour
+_update.zip
+_update_tmp/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Données de cache
+data/
+
+# Fichier Windows parasite
+nul
+.claude/
